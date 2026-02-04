@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FARS-ADL - Formulário Eletrônico Clínico</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+
+    <style>
+        /* Estilos personalizados para impressão e comportamento específico */
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .scale-option:hover { background-color: #f3f4f6; }
+        .scale-option.selected { background-color: #eff6ff; border-color: #3b82f6; }
+        .print-hidden { display: block; }
+        @media print {
+            .print-hidden { display: none !important; }
+            .no-break { page-break-inside: avoid; }
+        }
+        /* Sticky sidebar on large screens */
+        @media (min-width: 1024px) {
+            .sticky-sidebar { position: sticky; top: 1rem; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div id="modalConsent" class="fixed inset-0 bg-black bg-opacity-70 z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full p-6">
+            <h2 class="text-2xl font-bold mb-4 text-blue-800"><i class="fas fa-user-md"></i> FARS-ADL Eletrônica</h2>
+            <div class="bg-yellow-50 border-l-4 border-yellow-500 p-4 mb-4">
+                <p class="font-bold">Aviso de Uso</p>
+                <p class="text-sm">Esta ferramenta é destinada ao uso em pesquisa clínica e suporte à avaliação. Ela não substitui o julgamento profissional.</p>
+            </div>
+            <p class="mb-4 text-gray-700">
+                Esta aplicação funciona inteiramente no seu navegador ("client-side"). 
+                <strong>Nenhum dado é enviado para servidores externos.</strong> 
+                Todas as informações inseridas permanecem no seu dispositivo até que você feche a janela ou limpe o cache.
+            </p>
+            <div class="flex items-center mb-6">
+                <input type="checkbox" id="checkConsent" class="w-5 h-5 text-blue-600 rounded focus:ring-blue-500">
+                <label for="checkConsent" class="ml-2 text-gray-700 font-medium">
+                    Li e compreendo que os dados são processados apenas localmente.
+                </label>
+            </div>
+            <div class="flex justify-end gap-3">
+                <button id="btnStart" disabled class="bg-blue-600 text-white px-6 py-2 rounded shadow hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition">
+                    Iniciar Avaliação
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container mx-auto p-4 max-w-7xl print-hidden" id="appContainer" style="filter: blur(5px);">
+        
+        <header class="bg-white rounded-lg shadow-sm p-6 mb-6 border-t-4 border-blue-800">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4">
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-900">FARS-ADL</h1>
+                    <p class="text-gray-500 text-sm">Escala de Pontuação para Ataxia de Friedreich - Atividades da Vida Diária</p>
+                    <p class="text-xs text-gray-400 mt-1">Versão: 24 Jul 2020 (Mapi) - Adaptação Digital</p>
+                </div>
+                <div class="mt-4 md:mt-0 flex gap-2">
+                    <button onclick="app.resetForm()" class="text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 px-3 py-1 rounded text-sm transition">
+                        <i class="fas fa-trash-alt"></i> Reiniciar
+                    </button>
+                    <button onclick="app.saveDraft()" class="text-blue-600 border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1 rounded text-sm transition">
+                        <i class="fas fa-save"></i> Salvar Rascunho
+                    </button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 bg-gray-50 p-4 rounded border border-gray-200">
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase">ID do Paciente</label>
+                    <input type="text" id="meta_patientId" class="w-full mt-1 p-2 border rounded focus:ring-2 focus:ring-blue-300" placeholder="Ex: 001-XYZ">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase">Centro / Nº</label>
+                    <input type="text" id="meta_center" class="w-full mt-1 p-2 border rounded focus:ring-2 focus:ring-blue-300">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase">Avaliador</label>
+                    <input type="text" id="meta_evaluator" class="w-full mt-1 p-2 border rounded focus:ring-2 focus:ring-blue-300">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase">Data da Avaliação</label>
+                    <input type="date" id="meta_date" class="w-full mt-1 p-2 border rounded focus:ring-2 focus:ring-blue-300">
+                </div>
+            </div>
+        </header>
+
+        <div class="flex flex-col lg:flex-row gap-6">
+            
+            <main class="lg:w-3/4 space-y-6">
+                
+                <div class="bg-blue-50 p-4 rounded text-blue-900 text-sm border-l-4 border-blue-400">
+                    <i class="fas fa-info-circle mr-1"></i> <strong>Instruções:</strong> Podem ser usados incrementos de 0,5 caso perceba-se claramente que uma tarefa recai entre duas pontuações.
+                </div>
+
+                <div id="itemsContainer" class="space-y-6"></div>
+
+            </main>
+
+            <aside class="lg:w-1/4">
+                <div class="sticky-sidebar space-y-4">
+                    
+                    <div class="bg-white p-4 rounded shadow border-t-4 border-indigo-600">
+                        <h3 class="font-bold text-gray-700 mb-2">Resumo do Escore</h3>
+                        
+                        <div class="flex justify-between items-center py-2 border-b">
+                            <span class="text-sm text-gray-600">FARS-ADL (Itens 1-9)</span>
+                            <span class="text-2xl font-bold text-indigo-700" id="scoreTotal">0.0</span>
+                        </div>
+                        
+                        <div class="flex justify-between items-center py-2 border-b">
+                            <span class="text-sm text-gray-600">Com Item Adicional</span>
+                            <span class="text-xl font-bold text-gray-700" id="scoreTotalWithAdd">0.0</span>
+                        </div>
+
+                        <div class="mt-4">
+                            <div class="flex justify-between text-xs mb-1">
+                                <span>Progresso</span>
+                                <span id="progressText">0/10</span>
+                            </div>
+                            <div class="w-full bg-gray-200 rounded-full h-2.5">
+                                <div id="progressBar" class="bg-blue-600 h-2.5 rounded-full" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <div id="validationAlert" class="hidden mt-3 bg-red-100 text-red-700 p-2 rounded text-xs">
+                            <i class="fas fa-exclamation-triangle"></i> Existem itens não respondidos.
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-4 rounded shadow">
+                        <h3 class="font-bold text-gray-700 mb-2 text-sm uppercase">Exportar Dados</h3>
+                        <div class="space-y-2">
+                            <button onclick="app.exportPDF()" class="w-full flex items-center justify-center gap-2 bg-red-600 text-white py-2 rounded hover:bg-red-700 transition">
+                                <i class="fas fa-file-pdf"></i> Gerar PDF
+                            </button>
+                            
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="app.exportCSV('wide')" class="flex items-center justify-center gap-1 bg-green-600 text-white py-2 rounded hover:bg-green-700 transition text-sm">
+                                    <i class="fas fa-file-csv"></i> CSV (Linha)
+                                </button>
+                                <button onclick="app.exportCSV('long')" class="flex items-center justify-center gap-1 bg-green-700 text-white py-2 rounded hover:bg-green-800 transition text-sm">
+                                    <i class="fas fa-table"></i> CSV (Long)
+                                </button>
+                            </div>
+
+                            <button onclick="app.exportJSON()" class="w-full flex items-center justify-center gap-2 bg-gray-700 text-white py-2 rounded hover:bg-gray-800 transition text-sm">
+                                <i class="fas fa-code"></i> Baixar JSON
+                            </button>
+                            <button onclick="app.copyJSON()" class="w-full text-xs text-gray-500 hover:text-blue-600 underline text-center mt-1">
+                                Copiar JSON para Clipboard
+                            </button>
+                        </div>
+                    </div>
+
+                     <div class="bg-gray-50 p-4 rounded border border-gray-200 text-xs text-gray-500">
+                        <h4 class="font-bold mb-1">Checklist de Validação</h4>
+                        <ul class="list-disc pl-4 space-y-1">
+                            <li>Confira o ID do participante.</li>
+                            <li>Verifique incrementos de 0.5.</li>
+                            <li>Item 9: cheque uso de medicação.</li>
+                            <li>Item 10 é adicional/opcional conforme protocolo.</li>
+                        </ul>
+                    </div>
+
+                </div>
+            </aside>
+        </div>
+
+        <footer class="mt-12 mb-6 text-center text-gray-400 text-sm">
+            <p>Ferramenta para pesquisa clínica digital.</p>
+            <p>Não substitui avaliação clínica profissional. Sem armazenamento em nuvem.</p>
+        </footer>
+
+    </div>
+
+    <script>
+        // --- DADOS DA ESCALA (BASEADOS NO PDF) ---
+        const FARS_SCALE = {
+            title: "FARS-ADL (Escala de Pontuação para Ataxia de Friedreich - Atividades da Vida Diária)",
+            version: "Brazil/Portuguese - Version of 24 Jul 2020 - Mapi",
+            items: [
+                {
+                    id: 1,
+                    text: "Fala",
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal" },
+                        { score: 1, label: "Ligeiramente afetada", criteria: "Nenhuma dificuldade para ser entendida." },
+                        { score: 2, label: "Moderadamente afetada", criteria: "Algumas vezes pedem para que repita o que foi dito." },
+                        { score: 3, label: "Gravemente afetada", criteria: "Frequentemente pedem para que repita o que foi dito." },
+                        { score: 4, label: "Ininteligível", criteria: "Ininteligível na maior parte do tempo." }
+                    ]
+                },
+                {
+                    id: 2,
+                    text: "Deglutição",
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal." },
+                        { score: 1, label: "Engasgos raros", criteria: "< uma vez ao mês." },
+                        { score: 2, label: "Engasgos frequentes", criteria: "< uma vez na semana, > uma vez ao mês." },
+                        { score: 3, label: "Dieta modificada/Engasgos frequentes", criteria: "Requer alimentos modificados ou engasga-se muitas vezes na semana. Ou paciente evita certos alimentos." },
+                        { score: 4, label: "Sonda/Gastrostomia", criteria: "Requer sonda nasogástrica (NG) ou alimentação por gastrostomia." }
+                    ]
+                },
+                {
+                    id: 3,
+                    text: "Cortar alimentos e manusear utensílios",
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal." },
+                        { score: 1, label: "Lento/Desajeitado", criteria: "Um pouco lento(a) e desajeitado(a), mas não necessitando de ajuda." },
+                        { score: 2, label: "Desajeitado mas independente", criteria: "Desajeitado(a) e lento(a), mas consegue cortar a maioria dos alimentos com alguma ajuda. Ou precisa de assistência quando está com pressa." },
+                        { score: 3, label: "Corte dependente / Alimentação independente", criteria: "Alimento deve ser cortado por outra pessoa, mas ainda pode se alimentar sozinho(a) lentamente." },
+                        { score: 4, label: "Totalmente dependente", criteria: "Precisa ser alimentado(a)." }
+                    ]
+                },
+                {
+                    id: 4,
+                    text: "Vestir-se",
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal." },
+                        { score: 1, label: "Lento", criteria: "Um pouco lento(a), mas não precisa de ajuda." },
+                        { score: 2, label: "Assistência ocasional / Adaptação", criteria: "Assistência ocasional para abotoar, enfiar os braços nas mangas etc. ou precisa modificar a atividade de alguma maneira (p. ex., ter que sentar-se para vestir-se; usar sapatos com velcro, deixar de usar gravatas etc.)." },
+                        { score: 3, label: "Ajuda considerável", criteria: "Precisa de ajuda considerável, mas consegue fazer algumas coisas sozinho(a)." },
+                        { score: 4, label: "Totalmente dependente", criteria: "Completamente dependente." }
+                    ]
+                },
+                {
+                    id: 5,
+                    text: "Higiene pessoal",
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal." },
+                        { score: 1, label: "Lento", criteria: "Um pouco lento(a), mas não precisa de ajuda." },
+                        { score: 2, label: "Muito lento / Dispositivos", criteria: "Cuidados de higiene muito lentos ou necessita de dispositivos como barras especiais para apoio, banco de banheira, cadeira de banho etc." },
+                        { score: 3, label: "Ajuda pessoal", criteria: "Precisa de ajuda pessoal para tomar banho, escovar os dentes, pentear os cabelos ou usar o vaso sanitário." },
+                        { score: 4, label: "Totalmente dependente", criteria: "Totalmente dependente." }
+                    ]
+                },
+                {
+                    id: 6,
+                    text: "Quedas",
+                    specialRule: "Dispositivo assistivo = pontuação 3",
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal." },
+                        { score: 1, label: "Raras", criteria: "< uma vez ao mês." },
+                        { score: 2, label: "Ocasionais", criteria: "Uma vez na semana a uma vez ao mês." },
+                        { score: 3, label: "Frequentes / Dispositivo", criteria: "Cai muitas vezes na semana ou requer dispositivo para evitar quedas." },
+                        { score: 4, label: "Incapaz", criteria: "Incapaz de ficar de pé ou caminhar." }
+                    ]
+                },
+                {
+                    id: 7,
+                    text: "Caminhar",
+                    specialRule: "Dispositivo assistivo = pontuação 3",
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal." },
+                        { score: 1, label: "Dificuldade leve", criteria: "Percepção de falta de equilíbrio." },
+                        { score: 2, label: "Dificuldade moderada", criteria: "Mas requer pouca ou nenhuma assistência." },
+                        { score: 3, label: "Grave / Assistência / Aparelhos", criteria: "Grave perturbação do caminhar, requer assistência ou aparelhos de auxílio durante a marcha." },
+                        { score: 4, label: "Não caminha", criteria: "Não consegue caminhar de forma alguma, mesmo com assistência (precisa de cadeira de rodas)." }
+                    ]
+                },
+                {
+                    id: 8,
+                    text: "Qualidade da posição sentada",
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal." },
+                        { score: 1, label: "Leve desequilíbrio", criteria: "Leve desequilíbrio do tronco, mas não precisa de apoio para o tronco." },
+                        { score: 2, label: "Precisa de apoio", criteria: "Incapaz de sentar-se sem apoio para o tronco." },
+                        { score: 3, label: "Muito apoio", criteria: "Consegue sentar-se com muito apoio (cadeira geriátrica, apoio para a postura etc.)." },
+                        { score: 4, label: "Incapaz", criteria: "Incapaz de sentar-se." }
+                    ]
+                },
+                {
+                    id: 9,
+                    text: "Função urinária",
+                    specialRule: "Se estiver usando medicação para a bexiga, pontuação automática de 3",
+                    isMedicationItem: true,
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal." },
+                        { score: 1, label: "Ligeira hesitação/urgência", criteria: "< uma vez ao mês." },
+                        { score: 2, label: "Moderada hesitação/urgência", criteria: "> uma vez ao mês, mas < uma vez na semana." },
+                        { score: 3, label: "Incontinência frequente", criteria: "> uma vez na semana." },
+                        { score: 4, label: "Perda da função", criteria: "Requerendo cateterização intermitente/sonda vesical." }
+                    ]
+                },
+                {
+                    id: 10,
+                    text: "Escrita à mão",
+                    isAdditional: true,
+                    labelHeader: "ITEM ADICIONAL",
+                    options: [
+                        { score: 0, label: "Normal", criteria: "Normal." },
+                        { score: 1, label: "Levemente prejudicada", criteria: "Todas as palavras são legíveis." },
+                        { score: 2, label: "Moderadamente prejudicada", criteria: "Até metade das palavras não são legíveis." },
+                        { score: 3, label: "Severamente prejudicada", criteria: "A maioria das palavras não são legíveis." },
+                        { score: 4, label: "Incapaz", criteria: "Incapaz de escrever." }
+                    ]
+                }
+            ]
+        };
+
+        // --- ESTADO DA APLICAÇÃO ---
+        const appState = {
+            responses: {}, // { itemId: { baseScore: 0-4, hasHalf: bool, finalScore: float } }
+            comments: {}, // { itemId: string }
+            metadata: {},
+            medicationOverride: false // Para o item 9
+        };
+
+        // --- LOGICA PRINCIPAL (Vanilla JS) ---
+        const app = {
+            init: () => {
+                // Configurar Data de Hoje como Default
+                document.getElementById('meta_date').valueAsDate = new Date();
+                
+                // Event Listeners para Consentimento
+                const checkbox = document.getElementById('checkConsent');
+                const btnStart = document.getElementById('btnStart');
+                const modal = document.getElementById('modalConsent');
+                const container = document.getElementById('appContainer');
+
+                checkbox.addEventListener('change', (e) => {
+                    btnStart.disabled = !e.target.checked;
+                });
+
+                btnStart.addEventListener('click', () => {
+                    modal.classList.add('hidden');
+                    container.style.filter = 'none';
+                    app.loadDraft(); // Tentar carregar rascunho
+                    app.renderForm();
+                });
+
+                // Renderizar inicialmente (mas escondido pelo modal)
+                app.renderForm();
+            },
+
+            renderForm: () => {
+                const container = document.getElementById('itemsContainer');
+                container.innerHTML = '';
+
+                FARS_SCALE.items.forEach(item => {
+                    const itemCard = document.createElement('div');
+                    itemCard.className = 'bg-white p-6 rounded-lg shadow border border-gray-200';
+                    itemCard.id = `card-item-${item.id}`;
+                    
+                    // Cabeçalho do Item
+                    let headerHtml = '';
+                    if (item.isAdditional) {
+                        headerHtml += `<div class="bg-yellow-100 text-yellow-800 text-xs font-bold px-2 py-1 inline-block rounded mb-2">ITEM ADICIONAL</div>`;
+                    }
+                    if (item.specialRule) {
+                        headerHtml += `<div class="bg-blue-50 text-blue-700 text-xs px-2 py-1 rounded mb-2 inline-block ml-2"><i class="fas fa-info-circle"></i> Regra: ${item.specialRule}</div>`;
+                    }
+
+                    // Seção de Opções
+                    let optionsHtml = '<div class="space-y-3 mt-4">';
+                    item.options.forEach(opt => {
+                        optionsHtml += `
+                        <label class="scale-option block border rounded p-3 cursor-pointer transition relative" id="opt-label-${item.id}-${opt.score}">
+                            <div class="flex items-start">
+                                <input type="radio" name="item_${item.id}" value="${opt.score}" 
+                                    class="mt-1 w-4 h-4 text-blue-600 focus:ring-blue-500 border-gray-300" 
+                                    onchange="app.handleSelection(${item.id}, ${opt.score})">
+                                <div class="ml-3">
+                                    <span class="font-bold text-gray-900 text-lg">${opt.score}</span>
+                                    <span class="font-semibold text-gray-800 ml-2">${opt.label}</span>
+                                    <p class="text-sm text-gray-500 mt-1">${opt.criteria}</p>
+                                </div>
+                            </div>
+                        </label>`;
+                    });
+                    optionsHtml += '</div>';
+
+                    // Controles Extras (Incremento 0.5 e Comentário)
+                    // Para o item 9 (Medicação), adicionar toggle específico
+                    let extrasHtml = `<div class="mt-4 pt-4 border-t flex flex-wrap gap-4 items-center bg-gray-50 p-2 rounded">`;
+                    
+                    if (item.isMedicationItem) {
+                        extrasHtml += `
+                        <label class="flex items-center space-x-2 cursor-pointer bg-red-50 px-3 py-1 rounded border border-red-200">
+                            <input type="checkbox" id="meds_${item.id}" class="form-checkbox text-red-600 rounded" onchange="app.handleMedication(${item.id})">
+                            <span class="text-sm font-medium text-red-700">Usa medicação (Auto = 3)</span>
+                        </label>
+                        `;
+                    }
+
+                    extrasHtml += `
+                        <label class="flex items-center space-x-2 cursor-pointer" title="Adiciona 0.5 ao score selecionado">
+                            <input type="checkbox" id="half_${item.id}" class="form-checkbox text-indigo-600 rounded" onchange="app.handleHalfPoint(${item.id})">
+                            <span class="text-sm font-medium text-gray-700">Incremento de +0.5</span>
+                        </label>
+                        <input type="text" id="comment_${item.id}" placeholder="Comentários/Observações (opcional)" 
+                            class="flex-grow border-b bg-transparent text-sm focus:border-blue-500 outline-none py-1 ml-4"
+                            onchange="app.handleComment(${item.id}, this.value)">
+                    </div>`;
+
+                    itemCard.innerHTML = `
+                        ${headerHtml}
+                        <h3 class="text-lg font-bold text-gray-800 mb-1">${item.id}. ${item.text}</h3>
+                        ${optionsHtml}
+                        ${extrasHtml}
+                    `;
+                    
+                    container.appendChild(itemCard);
+                });
+            },
+
+            // --- MANIPULAÇÃO DE EVENTOS ---
+
+            handleSelection: (itemId, score) => {
+                if (!appState.responses[itemId]) appState.responses[itemId] = { baseScore: null, hasHalf: false, finalScore: 0 };
+                appState.responses[itemId].baseScore = parseInt(score);
+                
+                // Lógica especial Item 9: Se medicação estiver marcada, mas o usuário selecionar 4, o 4 prevalece?
+                // A regra diz "automática de 3". Vamos assumir que se o toggle está ON, o score é travado em 3 a menos que desligue.
+                // Mas, se o usuário clica manualmente, devemos respeitar? 
+                // Abordagem UI: Se meds está ON, forçamos visualmente. 
+                if (itemId === 9 && appState.medicationOverride) {
+                    // Se tentar mudar enquanto override está ativo, avisar ou deixar?
+                    // Vamos deixar o usuário mudar, mas se ele clicar no toggle de novo, volta pro 3.
+                }
+
+                app.updateUI(itemId);
+                app.calculateTotals();
+            },
+
+            handleHalfPoint: (itemId) => {
+                const checkbox = document.getElementById(`half_${itemId}`);
+                if (!appState.responses[itemId]) appState.responses[itemId] = { baseScore: null, hasHalf: false, finalScore: 0 };
+                
+                appState.responses[itemId].hasHalf = checkbox.checked;
+                app.updateUI(itemId);
+                app.calculateTotals();
+            },
+
+            handleMedication: (itemId) => {
+                const checkbox = document.getElementById(`meds_${itemId}`);
+                appState.medicationOverride = checkbox.checked;
+                
+                if (checkbox.checked) {
+                    // Set score to 3 automatically
+                    appState.responses[itemId] = { baseScore: 3, hasHalf: false, finalScore: 3 };
+                    // Atualizar radio buttons
+                    const radio = document.querySelector(`input[name="item_${itemId}"][value="3"]`);
+                    if(radio) radio.checked = true;
+                    // Desmarcar 0.5 se houver
+                    document.getElementById(`half_${itemId}`).checked = false;
+                } else {
+                     // Reset or leave as is? Let's leave as is, user can change.
+                }
+                app.updateUI(itemId);
+                app.calculateTotals();
+            },
+
+            handleComment: (itemId, text) => {
+                appState.comments[itemId] = text;
+            },
+
+            updateUI: (itemId) => {
+                const data = appState.responses[itemId];
+                if (!data || data.baseScore === null) return;
+
+                // Calcular score final
+                let final = data.baseScore;
+                if (data.hasHalf) final += 0.5;
+                
+                // Validar limites (Max 4, exceto se regra permitir, mas a escala é 0-4)
+                // Se 4 + 0.5 = 4.5? Geralmente escalas clínicas limitam ao teto.
+                // O texto diz "entre duas pontuações". 4.5 não está entre duas pontuações da escala 0-4.
+                // Então, se base é 4, não deve permitir +0.5.
+                if (data.baseScore === 4 && data.hasHalf) {
+                    // Auto uncheck half
+                    data.hasHalf = false;
+                    document.getElementById(`half_${itemId}`).checked = false;
+                    final = 4;
+                    alert("A pontuação máxima é 4. Incremento não aplicável.");
+                }
+                
+                appState.responses[itemId].finalScore = final;
+
+                // Highlight style
+                document.querySelectorAll(`#card-item-${itemId} .scale-option`).forEach(el => el.classList.remove('selected', 'ring-2', 'ring-blue-200'));
+                const selectedLabel = document.getElementById(`opt-label-${itemId}-${data.baseScore}`);
+                if (selectedLabel) selectedLabel.classList.add('selected', 'ring-2', 'ring-blue-200');
+            },
+
+            calculateTotals: () => {
+                let sumFars = 0;
+                let sumTotal = 0;
+                let countAnswered = 0;
+                let countMain = 0;
+
+                FARS_SCALE.items.forEach(item => {
+                    const resp = appState.responses[item.id];
+                    if (resp && resp.baseScore !== null) {
+                        countAnswered++;
+                        if (!item.isAdditional) {
+                            sumFars += resp.finalScore;
+                            countMain++;
+                        }
+                        sumTotal += resp.finalScore;
+                    }
+                });
+
+                // Atualizar DOM
+                document.getElementById('scoreTotal').innerText = sumFars.toFixed(1);
+                document.getElementById('scoreTotalWithAdd').innerText = sumTotal.toFixed(1);
+                
+                // Progresso
+                const pct = (countAnswered / FARS_SCALE.items.length) * 100;
+                document.getElementById('progressBar').style.width = `${pct}%`;
+                document.getElementById('progressText').innerText = `${countAnswered}/${FARS_SCALE.items.length}`;
+
+                // Validação visual
+                const alertBox = document.getElementById('validationAlert');
+                if (countMain < 9) {
+                    alertBox.classList.remove('hidden');
+                } else {
+                    alertBox.classList.add('hidden');
+                }
+            },
+
+            validate: () => {
+                const missing = [];
+                FARS_SCALE.items.forEach(item => {
+                    // Check if strictly required (usually main items 1-9)
+                    if (!item.isAdditional) {
+                         const resp = appState.responses[item.id];
+                         if (!resp || resp.baseScore === null) missing.push(item.id);
+                    }
+                });
+                return missing;
+            },
+
+            getMetadata: () => {
+                return {
+                    patientId: document.getElementById('meta_patientId').value || 'N/A',
+                    center: document.getElementById('meta_center').value || 'N/A',
+                    evaluator: document.getElementById('meta_evaluator').value || 'N/A',
+                    date: document.getElementById('meta_date').value || new Date().toISOString().split('T')[0]
+                };
+            },
+
+            // --- FUNÇÕES DE EXPORTAÇÃO ---
+
+            exportJSON: () => {
+                const data = {
+                    metadata: app.getMetadata(),
+                    responses: appState.responses,
+                    comments: appState.comments,
+                    scores: {
+                        fars_adl: parseFloat(document.getElementById('scoreTotal').innerText),
+                        total_extended: parseFloat(document.getElementById('scoreTotalWithAdd').innerText)
+                    },
+                    scaleInfo: { title: FARS_SCALE.title, version: FARS_SCALE.version },
+                    exportedAt: new Date().toISOString()
+                };
+                
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `FARS_${data.metadata.patientId}_${data.metadata.date}.json`;
+                a.click();
+            },
+
+            copyJSON: () => {
+                const data = {
+                    metadata: app.getMetadata(),
+                    responses: appState.responses,
+                    scores: {
+                        fars_adl: document.getElementById('scoreTotal').innerText
+                    }
+                };
+                navigator.clipboard.writeText(JSON.stringify(data, null, 2))
+                    .then(() => alert("JSON copiado para a área de transferência!"));
+            },
+
+            exportCSV: (format) => {
+                const meta = app.getMetadata();
+                let csvContent = "data:text/csv;charset=utf-8,";
+                
+                if (format === 'wide') {
+                    // Header
+                    let header = ["PatientID", "Date", "Center", "Evaluator", "Total_FARS", "Total_Extended"];
+                    FARS_SCALE.items.forEach(i => {
+                        header.push(`Item_${i.id}_Score`);
+                        header.push(`Item_${i.id}_Comment`);
+                    });
+                    csvContent += header.join(",") + "\n";
+
+                    // Row
+                    let row = [meta.patientId, meta.date, meta.center, meta.evaluator, 
+                               document.getElementById('scoreTotal').innerText, 
+                               document.getElementById('scoreTotalWithAdd').innerText];
+                    
+                    FARS_SCALE.items.forEach(i => {
+                        const r = appState.responses[i.id];
+                        row.push(r ? r.finalScore : "");
+                        row.push(appState.comments[i.id] ? `"${appState.comments[i.id]}"` : "");
+                    });
+                    csvContent += row.join(",") + "\n";
+
+                } else {
+                    // Long Format
+                    let header = ["PatientID", "Date", "ItemID", "ItemText", "Score", "Comment"];
+                    csvContent += header.join(",") + "\n";
+                    
+                    FARS_SCALE.items.forEach(i => {
+                        const r = appState.responses[i.id];
+                        let row = [
+                            meta.patientId, meta.date, i.id, `"${i.text}"`,
+                            r ? r.finalScore : "",
+                            appState.comments[i.id] ? `"${appState.comments[i.id]}"` : ""
+                        ];
+                        csvContent += row.join(",") + "\n";
+                    });
+                }
+
+                const encodedUri = encodeURI(csvContent);
+                const link = document.createElement("a");
+                link.setAttribute("href", encodedUri);
+                link.setAttribute("download", `FARS_${meta.patientId}_${format}.csv`);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            },
+
+            exportPDF: () => {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                const meta = app.getMetadata();
+
+                // Cabeçalho PDF
+                doc.setFontSize(16);
+                doc.setTextColor(40);
+                doc.text("FARS-ADL - Relatório Clínico", 14, 20);
+                
+                doc.setFontSize(10);
+                doc.text(`Participante: ${meta.patientId}`, 14, 30);
+                doc.text(`Data: ${meta.date}`, 14, 35);
+                doc.text(`Centro: ${meta.center} | Avaliador: ${meta.evaluator}`, 14, 40);
+
+                // Tabela de Itens
+                const tableData = FARS_SCALE.items.map(item => {
+                    const resp = appState.responses[item.id];
+                    const scoreStr = resp ? resp.finalScore.toString() : "N/A";
+                    
+                    // Encontrar o texto da opção selecionada
+                    let criteriaText = "-";
+                    if(resp && resp.baseScore !== null) {
+                        const opt = item.options.find(o => o.score === resp.baseScore);
+                        if(opt) criteriaText = opt.label;
+                        if(resp.hasHalf) criteriaText += " (+0.5)";
+                    }
+
+                    return [
+                        item.id,
+                        item.text,
+                        scoreStr,
+                        criteriaText,
+                        appState.comments[item.id] || ""
+                    ];
+                });
+
+                doc.autoTable({
+                    startY: 50,
+                    head: [['#', 'Item', 'Score', 'Resposta', 'Obs']],
+                    body: tableData,
+                    theme: 'grid',
+                    headStyles: { fillColor: [41, 128, 185] },
+                    styles: { fontSize: 9 },
+                    columnStyles: { 
+                        0: { cellWidth: 10 },
+                        1: { cellWidth: 50 }, 
+                        2: { cellWidth: 15, halign: 'center', fontStyle: 'bold' },
+                        4: { cellWidth: 40 }
+                    }
+                });
+
+                // Resumo Final
+                let finalY = doc.lastAutoTable.finalY + 10;
+                doc.setFontSize(12);
+                doc.text("Resumo da Pontuação:", 14, finalY);
+                
+                doc.setFontSize(11);
+                doc.text(`Total FARS-ADL (1-9): ${document.getElementById('scoreTotal').innerText}`, 14, finalY + 8);
+                doc.text(`Total Estendido (+Item 10): ${document.getElementById('scoreTotalWithAdd').innerText}`, 14, finalY + 14);
+
+                // Rodapé
+                doc.setFontSize(8);
+                doc.setTextColor(150);
+                doc.text("Gerado eletronicamente. Não substitui prontuário oficial.", 14, 280);
+
+                doc.save(`FARS_Relatorio_${meta.patientId}.pdf`);
+            },
+
+            // --- STORAGE LOCAL ---
+            saveDraft: () => {
+                const data = {
+                    responses: appState.responses,
+                    comments: appState.comments,
+                    meta: app.getMetadata()
+                };
+                localStorage.setItem('fars_draft', JSON.stringify(data));
+                alert("Rascunho salvo localmente no navegador.");
+            },
+
+            loadDraft: () => {
+                const saved = localStorage.getItem('fars_draft');
+                if (saved) {
+                    try {
+                        const data = JSON.parse(saved);
+                        appState.responses = data.responses || {};
+                        appState.comments = data.comments || {};
+                        
+                        // Restaurar Inputs de Meta
+                        if(data.meta) {
+                            document.getElementById('meta_patientId').value = data.meta.patientId;
+                            document.getElementById('meta_center').value = data.meta.center;
+                            document.getElementById('meta_evaluator').value = data.meta.evaluator;
+                            document.getElementById('meta_date').value = data.meta.date;
+                        }
+
+                        // Restaurar Checkboxes e Radios na UI
+                        // Precisamos re-renderizar o form primeiro (já feito no init), depois popular
+                        setTimeout(() => {
+                            Object.keys(appState.responses).forEach(itemId => {
+                                const r = appState.responses[itemId];
+                                if(r.baseScore !== null) {
+                                    const radio = document.querySelector(`input[name="item_${itemId}"][value="${r.baseScore}"]`);
+                                    if(radio) radio.checked = true;
+                                }
+                                if(r.hasHalf) {
+                                    const halfCheck = document.getElementById(`half_${itemId}`);
+                                    if(halfCheck) halfCheck.checked = true;
+                                }
+                                // Item 9 special logic restore
+                                if(itemId == 9 && r.baseScore === 3 && appState.medicationOverride) {
+                                     // Complex logic for exact restoration, simplified here
+                                }
+                                app.updateUI(itemId);
+                            });
+                            
+                            Object.keys(appState.comments).forEach(itemId => {
+                                const field = document.getElementById(`comment_${itemId}`);
+                                if(field) field.value = appState.comments[itemId];
+                            });
+
+                            app.calculateTotals();
+                        }, 100);
+
+                    } catch (e) {
+                        console.error("Erro ao carregar rascunho", e);
+                    }
+                }
+            },
+
+            resetForm: () => {
+                if(confirm("Tem certeza? Isso apagará todos os dados atuais.")) {
+                    localStorage.removeItem('fars_draft');
+                    location.reload();
+                }
+            }
+        };
+
+        // Iniciar
+        app.init();
+
+    </script>
+</body>
+</html>
